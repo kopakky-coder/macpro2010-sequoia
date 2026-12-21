@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mac Pro 2010 to Sequoia</title>
+<meta name="claude:search" content="A field record of upgrading a Mac Pro (Mid 2010, MacPro5,1) from High Sierra to macOS Sequoia with OpenCore Legacy Patcher: Boot ROM updates, swapping to an RX560, adding an NVMe SSD, installing OCLP, the problems hit along the way and how each was solved, and where to get the software. Laid out as a metro-style route of stages with diagrams and tables.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE a calm technical record: conclusion first, then what was done and what went wrong
+   IDEA a metro line of Boot ROM versions, each station a stage of the upgrade
+   PICTURE the route 0085 → 0089 → 138 → 144 → Sequoia, plus the final slot layout
+   COLOUR white, black ink, stage colours red/blue/amber/green; trouble notes in pale yellow
+   TYPE Figtree throughout
+   LAYOUT summary + route first; stages as sections with steps left and "what went wrong" notes right */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#121418,#e9ecf1);--mut:light-dark(#5b616b,#9aa3af);--line:light-dark(#e3e5e9,#262b33);--card:light-dark(#f5f6f8,#161b22);--inner:light-dark(#2b2f36,#05070a);--tr:light-dark(#fff6d6,#2e2608);--trInk:light-dark(#4d3a00,#ffe08a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Figtree,system-ui,-apple-system,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}.wrap{max-width:1140px;margin:0 auto}
+h1,h2,h3{line-height:1.2;letter-spacing:-.01em;margin:0}a{color:inherit;text-underline-offset:3px}
+code,kbd{font-family:ui-monospace,Menlo,monospace;font-size:.9em}kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 5px;background:var(--card)}
+pre{overflow-x:auto;background:var(--inner);color:#e9ecf1;padding:10px 14px;border-radius:8px;font-size:14px;line-height:1.6;margin:8px 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{border-bottom:1px solid var(--line)}
+.hero h1{font-size:clamp(28px,4.4vw,46px);font-weight:800;text-wrap:balance;max-width:20em}
+.hero .lead{margin:14px 0 0;max-width:44em;font-size:17px}
+.meta{color:var(--mut);font-size:14px;margin-top:10px}
+.route{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;position:relative;margin-top:30px}
+.route::before{content:"";position:absolute;left:10%;right:10%;top:20px;height:10px;border-radius:10px;background:linear-gradient(90deg,#e6261f 0 25%,#0a5cff 25% 75%,#00a05a 75%)}
+.stn{position:relative;text-align:center}
+.stn i{display:block;width:50px;height:50px;margin:0 auto;border-radius:50%;background:var(--bg);border:8px solid var(--c)}
+.stn b{display:block;font:800 clamp(14px,1.8vw,18px)/1.2 Figtree,sans-serif;margin-top:8px;white-space:nowrap}
+.stn span{display:block;font-size:13px;color:var(--mut);line-height:1.4}
+@media(max-width:560px){.route{grid-template-columns:minmax(0,1fr);gap:10px}.route::before{left:24px;right:auto;top:20px;bottom:20px;width:8px;height:auto;background:linear-gradient(180deg,#e6261f 0 25%,#0a5cff 25% 75%,#00a05a 75%)}.stn{display:grid;grid-template-columns:50px minmax(0,1fr);gap:0 14px;text-align:left;align-items:center}.stn b{margin:0}.stn i{grid-row:span 2}}
+</style>
+<header class="band hero"><div class="wrap">
+  <h1>Running macOS Sequoia on a Mac Pro (Mid 2010): a field record</h1>
+  <p class="lead">Apple's support for the 2010 Mac Pro ends at High Sierra. With a graphics card swap, two Boot ROM updates, an NVMe SSD and OpenCore Legacy Patcher (OCLP), it now runs macOS Sequoia 15 well enough for daily use. Total time: about two days. The line below follows the Boot ROM version; each station is a stage of the work.</p>
+  <p class="meta">Done on December 17–18, 2026 · OCLP 2.5.1 · This relies on unofficial tools. If you repeat it, you do so at your own risk.</p>
+  <div class="route">
+    <div class="stn" style="--c:#e6261f"><i></i><b>0085</b><span>Starting point<br>High Sierra</span></div>
+    <div class="stn" style="--c:#e6261f"><i></i><b>0089</b><span>Updated with the<br>original GPU</span></div>
+    <div class="stn" style="--c:#0a5cff"><i></i><b>138</b><span>Mojave, 1st run<br>(stopped halfway)</span></div>
+    <div class="stn" style="--c:#0a5cff"><i></i><b>144</b><span>Mojave, 2nd run<br>NVMe boot OK</span></div>
+    <div class="stn" style="--c:#00a05a"><i></i><b>Sequoia</b><span>Installed<br>with OCLP</span></div>
+  </div>
+</div></header>
+
+<style>
+.spec{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:center}
+.spec h2,.sec h2,.need h2{font-size:clamp(22px,2.8vw,30px);font-weight:800;margin-bottom:14px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{width:8.5em;color:var(--mut);font-weight:500;white-space:nowrap}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.fig svg{display:block;width:100%;max-width:400px;height:auto;margin:0 auto}
+.fig p{margin:8px 0 0;font-size:13px;color:var(--mut);text-align:center}
+@media(max-width:820px){.spec{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band" style="border-bottom:1px solid var(--line)"><div class="wrap spec">
+  <div>
+    <h2>Final configuration</h2>
+    <table>
+      <tr><th>Machine</th><td>Mac Pro (Mid 2010) MacPro5,1, 2 × Quad-Core Xeon 2.4GHz (8 cores), 22GB RAM</td></tr>
+      <tr><th>Boot ROM</th><td>MP51.0085.B00 → <b>144.0.0.0.0</b></td></tr>
+      <tr><th>Graphics</th><td>QTHREE Radeon RX560 4GB (slot 1). macOS reports it as "Radeon RX 460", device ID 0x67ef. Metal supported</td></tr>
+      <tr><th>Boot drive</th><td>SIX X7400 1TB (PCIe Gen4 NVMe) on a PA09-HS adapter in slot 2. The Mac Pro's slots are PCIe 2.0, so expect about 1.5GB/s at most</td></tr>
+      <tr><th>OS</th><td><b>macOS Sequoia 15</b> (OCLP 2.5.1 + Root Patch)</td></tr>
+      <tr><th>Fallback</th><td>Mojave 10.14.6 kept on the original HDD (drive bay 1)</td></tr>
+      <tr><th>Purchase</th><td>RX560, SSD and PA09-HS adapter all bought on Amazon (Japan). The RX560 was imported from the US; at customs, purchase records showing it was for personal use were submitted on request (details not fully remembered)</td></tr>
+    </table>
+  </div>
+  <div class="fig">
+    <svg viewBox="0 0 360 430" role="img" aria-label="Simplified view of the Mac Pro interior in its final configuration">
+      <rect x="6" y="6" width="348" height="418" rx="18" fill="#c4c7cc"/>
+      <rect x="22" y="22" width="316" height="386" rx="8" fill="#2b2f36"/>
+      <rect x="34" y="32" width="150" height="40" rx="4" fill="#4a505a"/><text x="109" y="57" text-anchor="middle" font-size="13" fill="#cfd3d8">Optical drives</text>
+      <rect x="196" y="32" width="130" height="40" rx="4" fill="#3d434c"/><text x="261" y="57" text-anchor="middle" font-size="13" fill="#cfd3d8">Power supply</text>
+      <rect x="34" y="84" width="30" height="74" rx="3" fill="#6b7480" stroke="#fff" stroke-width="1.5"/><rect x="70" y="84" width="30" height="74" rx="3" fill="#353b44"/><rect x="106" y="84" width="30" height="74" rx="3" fill="#353b44"/><rect x="142" y="84" width="30" height="74" rx="3" fill="#353b44"/>
+      <text x="103" y="178" text-anchor="middle" font-size="13" fill="#cfd3d8">Bay 1: Mojave (HDD)</text>
+      <rect x="318" y="150" width="10" height="200" fill="#7b828c"/>
+      <rect x="150" y="300" width="150" height="6" rx="2" fill="#59606b"/><text x="140" y="306" text-anchor="end" font-size="13" fill="#cfd3d8">Slot 1</text>
+      <rect x="150" y="258" width="150" height="6" rx="2" fill="#59606b"/><text x="140" y="264" text-anchor="end" font-size="13" fill="#cfd3d8">Slot 2</text>
+      <rect x="150" y="216" width="150" height="6" rx="2" fill="#59606b"/><text x="140" y="222" text-anchor="end" font-size="13" fill="#cfd3d8">Slot 3</text>
+      <rect x="150" y="174" width="150" height="6" rx="2" fill="#59606b"/><text x="140" y="180" text-anchor="end" font-size="13" fill="#cfd3d8">Slot 4</text>
+      <rect x="160" y="236" width="166" height="66" rx="5" fill="#c8102e"/><text x="243" y="273" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">RX560</text>
+      <rect x="160" y="230" width="110" height="30" rx="5" fill="#b07d00" stroke="#fff" stroke-width="2"/><text x="215" y="250" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">NVMe: Sequoia</text>
+      <rect x="34" y="328" width="110" height="70" rx="5" fill="#353b44"/><text x="89" y="360" text-anchor="middle" font-size="12" fill="#cfd3d8">CPU &amp; memory</text><text x="89" y="377" text-anchor="middle" font-size="12" fill="#cfd3d8">tray</text>
+      <text x="248" y="392" text-anchor="middle" font-size="12" fill="#9aa3af">← front　　rear →</text>
+    </svg>
+    <p>Simplified view with the side panel removed (positions only)</p>
+  </div>
+</div></section>
+
+<style>
+.need{border-bottom:1px solid var(--line)}
+.need h2{margin-bottom:6px}
+.need h3{font-size:17px;margin:22px 0 8px}
+.tw{overflow-x:auto}
+.need table td:first-child{font-weight:700}
+.need table td:nth-child(2){white-space:nowrap}
+@media(max-width:600px){.need table td:nth-child(2){white-space:normal}}
+.lede{color:var(--mut);margin:-6px 0 16px}
+</style>
+<section class="band need" id="s0"><div class="wrap">
+  <h2>Software and where to get it</h2>
+  <p class="lede" style="margin:0 0 6px">All free. Versions are those used at the time.</p>
+  <h3>OS and patcher</h3>
+  <div class="tw"><table>
+    <tr><th>Software</th><th>Stage</th><th>Where to get it</th></tr>
+    <tr><td>macOS High Sierra 10.13.6 full installer</td><td>1</td><td><a href="https://apps.apple.com/us/app/macos-high-sierra/id1246284741?mt=12">High Sierra page on the App Store</a> (about 5GB). Used to update the Boot ROM to 0089</td></tr>
+    <tr><td>macOS Mojave 10.14.6 full installer</td><td>2</td><td><a href="https://apps.apple.com/us/app/macos-mojave/id1398502828?mt=12">Mojave page on the App Store</a> (about 6GB). If it says the copy is damaged, delete it and download it again</td></tr>
+    <tr><td>OpenCore Legacy Patcher 2.5.1 (OpenCore-Patcher.pkg)</td><td>4, 5</td><td><a href="https://github.com/dortania/OpenCore-Legacy-Patcher/releases">Official GitHub Releases page</a>; take 2.5.1, marked "Latest". Do not take 3.0.0-rc (Pre-release). Install it on both Mojave and Sequoia</td></tr>
+    <tr><td>macOS Sequoia 15 installer</td><td>5</td><td>OpenCore-Patcher → "Create macOS Installer" → "Download macOS Installer" (about 15GB). Write it to a USB stick or external drive of 32GB or more</td></tr>
+    <tr><td>Kernel Debug Kit and other Root Patch parts</td><td>5</td><td>Downloaded automatically when OpenCore-Patcher runs the Root Patch (keep a wired network connection)</td></tr>
+  </table></div>
+  <h3>Apps used on Sequoia</h3>
+  <div class="tw"><table>
+    <tr><th>Software</th><th>Purpose</th><th>Where to get it</th></tr>
+    <tr><td>Google Japanese Input</td><td>Japanese input</td><td><a href="https://www.google.co.jp/ime/">Google Japanese Input page</a>, Mac version. Needed only if you type Japanese: Apple's built-in Japanese input crashes on CPUs without AVX</td></tr>
+  </table></div>
+  <h3>Hardware to have on hand</h3>
+  <div class="tw"><table>
+    <tr><th>Item</th><th>Stage</th><th>Notes</th></tr>
+    <tr><td>Original graphics card</td><td>1</td><td>Needed to update the Boot ROM to 0089. Keep it afterwards</td></tr>
+    <tr><td>Wired keyboard and mouse</td><td>All</td><td>In the installer, the mouse only worked when plugged into the keyboard's USB port</td></tr>
+    <tr><td>External drive, 32GB or larger</td><td>5</td><td>For the Sequoia installer. A 16GB USB stick is too small</td></tr>
+    <tr><td>Wired network</td><td>5</td><td>Wi-Fi may not work until the Root Patch is applied</td></tr>
+  </table></div>
+</div></section>
+
+<style>
+.sec{border-bottom:1px solid var(--line);scroll-margin-top:12px}
+.sec .num{display:inline-block;width:40px;height:40px;border-radius:50%;background:var(--c);color:#fff;font:800 18px/40px Figtree,sans-serif;text-align:center;margin-right:10px;vertical-align:middle}
+.cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:clamp(18px,3.5vw,44px);align-items:start}
+.cols ol{margin:0;padding-left:1.4em}.cols li{margin:6px 0}
+.trouble{background:var(--tr);color:var(--trInk);border-radius:12px;padding:14px 16px}
+.trouble h3{font-size:15px;margin-bottom:6px}
+.trouble dl{margin:0}.trouble dt{font-weight:700;margin-top:10px}.trouble dt:first-child{margin-top:0}.trouble dd{margin:2px 0 0;font-size:15px}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}}
+.toc{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:15px}
+</style>
+<nav class="band" style="padding-block:18px;border-bottom:1px solid var(--line)"><div class="wrap toc">
+  <a href="#s0">0. What you need</a><a href="#s1">1. Boot ROM 0089</a><a href="#s2">2. RX560 and Mojave</a><a href="#s3">3. NVMe SSD</a><a href="#s4">4. OCLP setup</a><a href="#s5">5. Installing Sequoia</a><a href="#s6">6. After install</a><a href="#s7">7. Going forward</a>
+</div></nav>
+
+<section class="band sec" id="s1" style="--c:#e6261f"><div class="wrap">
+  <h2><span class="num">1</span>Boot ROM to 0089 (with the original GPU)</h2>
+  <p class="lede">The RX560 cannot show the Mac's boot screen, and the update from 0085 only works with the original GPU.</p>
+  <div class="cols">
+    <ol>
+      <li>With the original GPU still installed, download the High Sierra 10.13.6 <b>full installer</b> (about 5GB) from the App Store. Software Update and the Combo Update do not update the Boot ROM.</li>
+      <li>Open the installer → firmware update notice → "Shut Down".</li>
+      <li>Once the Mac is off, press and hold the power button; release it when the light flashes and you hear a long tone.</li>
+      <li>After the update it restarts. Check System Report for <code>MP51.0089.B00</code>.</li>
+    </ol>
+    <div class="trouble"><h3>No problems here</h3><dl><dt>Checking the RX560 right after fitting it</dt><dd>Under High Sierra: device ID 0x67ef, VRAM 4096MB, Metal supported. It showed up as an RX 460, but it is the same Polaris generation and works the same in macOS.</dd></dl></div>
+  </div>
+</div></section>
+
+<section class="band sec" id="s2" style="--c:#0a5cff"><div class="wrap">
+  <h2><span class="num">2</span>Swap to the RX560 and reach Boot ROM 144 with Mojave</h2>
+  <p class="lede">The longest stage. The causes were the antivirus software and the installer version.</p>
+  <div class="cols">
+    <ol>
+      <li>Remove the original GPU and put only the RX560 in slot 1 (Mojave will not boot with both cards installed).</li>
+      <li>Turn off or uninstall the antivirus software (ESET).</li>
+      <li>Run the Mojave installer → firmware update notice → Shut Down → hold the power button. The screen stays black during the update with the RX560; wait 10–15 minutes.</li>
+      <li>The first run stopped at <code>138.0.0.0.0</code>. Downloading the installer again from the App Store and running it once more reached <code>144.0.0.0.0</code>.</li>
+    </ol>
+    <div class="trouble"><h3>What went wrong and the fix</h3><dl>
+      <dt>After "Shut Down", the HDD kept grinding for over an hour and the Mac never turned off</dt>
+      <dd>Activity Monitor's Disk tab showed <code>esets_daemon</code> far ahead of everything else: ESET was endlessly scanning the installer. Turning its protection off and restarting normally fixed it.</dd>
+      <dt>Trying Safe Mode left a black screen for over 40 minutes</dt>
+      <dd>Probably the HDD check combined with the RX560's limited display in Safe Mode. Forced it off and stopped ESET instead of using Safe Mode.</dd>
+      <dt>Boot ROM stopped at 138, and the remaining installer showed as "damaged"</dt>
+      <dd>On a Mac Pro the first run can stop at an intermediate version. Deleted the installer, downloaded it again from the App Store and ran it again to reach 144.</dd>
+    </dl></div>
+  </div>
+</div></section>
+
+<section class="band sec" id="s3" style="--c:#d99a00"><div class="wrap">
+  <h2><span class="num">3</span>Adding the NVMe SSD</h2>
+  <p class="lede">Boot ROM 144 can boot from NVMe.</p>
+  <div class="cols">
+    <ol>
+      <li>Peel the film from <b>both sides</b> of the thermal pad that comes with the PA09-HS and stick it on the SSD's label side → place the heatsink and fix it at two points with the metal clips or rubber bands.</li>
+      <li>Insert the SSD into the M.2 connector at about 30°, lay it flat and screw it down at the 80mm position. Use the full-height bracket.</li>
+      <li>Put it in slot 2 (slot 3 or 4 if it touches the RX560).</li>
+      <li>In Disk Utility, choose "Show All Devices" → erase the SSD itself as "Sequoia", APFS, GUID Partition Map.</li>
+    </ol>
+    <div class="trouble"><h3>Note</h3><dl><dt>The SSD shows as "external"</dt><dd>A Mac Pro often reports an NVMe drive in a PCIe slot this way. It makes no difference in use.</dd></dl></div>
+  </div>
+</div></section>
+
+<section class="band sec" id="s4" style="--c:#00a05a"><div class="wrap">
+  <h2><span class="num">4</span>Installing OCLP and booting through OpenCore</h2>
+  <p class="lede">With no boot screen on the RX560, making OpenCore the startup target was the hardest part.</p>
+  <div class="cols">
+    <ol>
+      <li>On Mojave, install <b>OpenCore-Patcher.pkg 2.5.1</b> from the official GitHub Releases page. The install destination is Mojave's startup disk (this is not where you choose the EFI).</li>
+      <li>In Settings, turn on <b>show the boot picker</b> and <b>Verbose</b> → Build and Install OpenCore → Install to disk → the NVMe drive's <b>EFI</b> partition.</li>
+      <li>Set the startup target from Terminal in macOS Recovery (<kbd>⌘</kbd><kbd>R</kbd>). Use <code>diskutil list</code> to find the EFI on the X7400's physical disk.
+<pre>diskutil mount disk0s1
+bless --mount /Volumes/EFI --setBoot
+reboot</pre></li>
+    </ol>
+    <div class="trouble"><h3>What went wrong and the fix</h3><dl>
+      <dt><code>bless</code> on Mojave gave <code>Could not set boot device property: 0xe00002e2</code></dt>
+      <dd>Blocked by SIP (System Integrity Protection). From Terminal in macOS Recovery it works, without <code>sudo</code>.</dd>
+      <dt>Couldn't tell which disk was the NVMe</dt>
+      <dd>The X7400 name appears twice: on the physical disk and on the synthesized APFS container. The EFI is on the physical one.</dd>
+      <dt>A logo, then a prohibitory sign, then the Mac turned itself off</dt>
+      <dd>Resetting NVRAM with <kbd>⌘</kbd><kbd>option</kbd><kbd>P</kbd><kbd>R</kbd> (until the second startup chime) gets you back to Mojave. There is no need to boot Mojave through OpenCore; the goal is to boot the Sequoia installer.</dd>
+    </dl></div>
+  </div>
+</div></section>
+
+<section class="band sec" id="s5" style="--c:#00a05a"><div class="wrap">
+  <h2><span class="num">5</span>Installing Sequoia and applying the Root Patch</h2>
+  <div class="cols">
+    <ol>
+      <li>Make the Sequoia installer with OCLP's "Create macOS Installer". It needs an external drive of <b>32GB or more</b>.</li>
+      <li>When the boot picker appears, <b>press an arrow key right away to stop the countdown</b>, then choose "Install macOS Sequoia".</li>
+      <li>macOS Recovery → "Install macOS Sequoia" → install to "Sequoia" (the NVMe). On the restarts along the way, choose "macOS Installer".</li>
+      <li>Do the initial setup without a network connection, and plug the network cable in once the desktop appears.</li>
+      <li>Install OCLP again on Sequoia, run Post-Install Root Patch → restart.</li>
+      <li>From Sequoia, install OpenCore to the NVMe's EFI again; in the boot picker select Sequoia and press <kbd>control</kbd>+<kbd>Enter</kbd> to make it the default.</li>
+      <li>Finally turn Verbose off and reinstall OpenCore. Startup then shows the Apple logo and a progress bar.</li>
+    </ol>
+    <div class="trouble"><h3>What went wrong and the fix</h3><dl>
+      <dt>Writing to a 16GB USB stick failed</dt><dd>The installer is about 15–16GB, so it ran out of space. Remade it on an external SSD.</dd>
+      <dt>The boot picker vanished after a moment, followed by an English "not supported"-type message</dt><dd>The picker boots the default disk after a few seconds. Pressing an arrow key stops the countdown so you can choose.</dd>
+      <dt>The mouse didn't work in the installer, and Return did nothing</dt><dd>The Mac Pro's old USB controller. <b>The mouse worked once plugged into the USB port on the side of the keyboard.</b></dd>
+      <dt>Setup froze at the Apple Account sign-in</dt><dd>Drawing is extremely slow before the Root Patch. Forced it off, unplugged the network cable and finished setup offline.</dd>
+      <dt>The HDD kept grinding</dt><dd>Sequoia was indexing Mojave's HDD with Spotlight. Added the HDD under System Settings → Spotlight → Search Privacy, and eject it in Finder when it isn't needed.</dd>
+      <dt>OCLP was missing on Sequoia</dt><dd>It had been installed on the Mojave side. Downloaded the pkg on Sequoia and installed it again.</dd>
+    </dl></div>
+  </div>
+</div></section>
+
+<section class="band sec" id="s6" style="--c:#121418"><div class="wrap">
+  <h2><span class="num">6</span>Adjustments after install</h2>
+  <div class="cols">
+    <ol>
+      <li><b>Japanese input</b>: Apple's built-in Japanese input method crashes because the CPU lacks AVX, so text keeps reverting to plain Latin input. Installed <b>Google Japanese Input</b> and removed Apple's "Japanese – Romaji" from the input sources.</li>
+      <li><b>Chrome</b>: not on the App Store; download it from google.com/chrome.</li>
+      <li><b>Purchased apps</b>: if the App Store only offers "Open", it is seeing the copy on Mojave's HDD. Eject the HDD, then download again. 32-bit apps will not run.</li>
+      <li><b>External SSD</b>: formatted as exFAT with GUID so it works on both Mac and Windows.</li>
+    </ol>
+    <div class="trouble"><h3>Why the boot picker stayed on</h3><dl><dt>Reason</dt><dd>It lets you pick Mojave with the arrow keys when needed. Without it you have to summon it with <kbd>esc</kbd>, and the Mac Pro is unreliable at detecting the keyboard right after power-on. Sequoia starts by itself after a few seconds, so it costs nothing day to day.</dd></dl></div>
+  </div>
+</div></section>
+
+<section class="band sec" id="s7" style="--c:#8b93a0"><div class="wrap">
+  <h2><span class="num">7</span>Going forward</h2>
+  <div class="cols">
+    <ol>
+      <li><b>After every macOS update, reapply the Root Patch</b> (OCLP will tell you). For major updates, wait until OCLP supports them.</li>
+      <li><b>Reset NVRAM only when troubleshooting.</b> It clears the OpenCore startup setting, and you would need to redo the <code>bless</code> in step 4-3.</li>
+      <li><b>If you reinstall ESET</b>, use a version that supports Sequoia.</li>
+      <li><b>macOS Tahoe 26</b> (the last macOS for Intel Macs): wait for the final release of OCLP 3.0.0 before considering it.</li>
+      <li>Keep the Mojave HDD as an emergency startup disk.</li>
+    </ol>
+    <div class="trouble"><h3>References</h3><dl><dd><a href="https://github.com/dortania/OpenCore-Legacy-Patcher/releases">OpenCore Legacy Patcher (official GitHub)</a><br><a href="https://forums.macrumors.com/threads/macpro5-1-what-you-have-to-do-to-upgrade-to-mojave-10-13-10-14-bootrom-upgrades-instructions-thread.2142418/">MacRumors: MacPro5,1 Mojave / BootROM upgrade thread</a><br><a href="https://www.taikun-room.com/blog/macos-sequoia-with-oclp-bugs-and-how-to-fix">taikun-room: OCLP + Sequoia known issues (Japanese)</a></dd></dl></div>
+  </div>
+</div></section>
+
+</body>
+</html>
